@@ -20,62 +20,90 @@ async function fetchHtml(url: string): Promise<string> {
   return await res.text()
 }
 
+// Curated order for business/visa-focused browsing
+const CATEGORY_ORDER = [
+  "Visa types",
+  "How to apply",
+  "Book appointment",
+  "Required documents",
+  "Fees",
+  "Processing time",
+  "Track application",
+  "Application centres",
+  "Customer support",
+  "Other business links",
+]
+
 export async function scrapeBusinessServices(): Promise<VfsCategory[]> {
-  // Note: VFS uses dynamic routing and multiple country pages. We start at the root.
   const html = await fetchHtml(BASE)
   const $ = cheerio.load(html)
 
-  // Heuristic: find links that include "business" or relevant visa/services terms under South Africa.
-  const candidates: VfsService[] = []
+  const services: VfsService[] = []
 
   $("a[href]").each((_, el) => {
-    const href = $(el).attr("href") || ""
-    const text = $(el).text().trim()
+    const hrefRaw = $(el).attr("href") || ""
+    const textRaw = $(el).text().replace(/\s+/g, " ").trim()
+    if (!hrefRaw) return
 
-    if (!href) return
+    const absoluteUrl = toAbsoluteUrl(hrefRaw)
+    if (!absoluteUrl) return
 
-    const absoluteUrl = href.startsWith("http") ? href : new URL(href, BASE).toString()
+    // Limit to VFS domain and South Africa context when possible
+    if (!/vfsglobal\.com/i.test(absoluteUrl)) return
+    if (!/southafrica/i.test(absoluteUrl)) return
 
-    const isRelevant = /business|corporate|company|work|trade|service|visa/i.test(text + " " + href)
-    if (isRelevant && absoluteUrl.includes("vfsglobal.com")) {
-      candidates.push({ title: text || absoluteUrl, url: absoluteUrl })
-    }
+    // Focus on visa/business-related links
+    const hay = `${textRaw} ${absoluteUrl}`
+    if (!/visa|business|work|appointment|document|fee|charge|processing|track|support|centre|center/i.test(hay)) return
+
+    const title = textRaw || absoluteUrl
+    const category = classifyLink(title, absoluteUrl)
+    services.push({ title, url: absoluteUrl, category })
   })
 
-  // Group by domain path segments as categories for a simple first pass
-  const byCategory: Record<string, VfsService[]> = {}
-  for (const svc of candidates) {
-    try {
-      const url = new URL(svc.url)
-      const parts = url.pathname.split("/").filter(Boolean)
-      const key = parts.slice(0, 3).join("/") || "general"
-      if (!byCategory[key]) byCategory[key] = []
-      byCategory[key].push(svc)
-    } catch {
-      const key = "general"
-      if (!byCategory[key]) byCategory[key] = []
-      byCategory[key].push(svc)
-    }
+  // Group into curated categories
+  const grouped: Record<string, VfsService[]> = {}
+  for (const svc of dedupeAndSortServices(services)) {
+    const cat = svc.category || "Other business links"
+    if (!grouped[cat]) grouped[cat] = []
+    grouped[cat].push(svc)
   }
 
-  const categories: VfsCategory[] = Object.entries(byCategory)
-    .map(([name, services]) => ({
-      name,
-      services: dedupeAndSortServices(services),
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name))
+  // Map into ordered categories and filter out empties
+  const categories: VfsCategory[] = CATEGORY_ORDER
+    .map((name) => ({ name, services: (grouped[name] || []).slice().sort((a, b) => a.title.localeCompare(b.title)) }))
+    .filter((c) => c.services.length > 0)
 
   return categories
 }
 
-function dedupeAndSortServices(services: VfsService[]): VfsService[] {
-  const seen = new Set<string>()
-  const result: VfsService[] = []
-  for (const svc of services) {
-    const key = svc.url
-    if (seen.has(key)) continue
-    seen.add(key)
-    result.push(svc)
+function classifyLink(title: string, url: string): string {
+  const hay = `${title} ${url}`.toLowerCase()
+  if (/visa\s*type|type\s*of\s*visa|business\s*visa|work\s*visa|category\s*visa/.test(hay)) return "Visa types"
+  if (/apply|how\s*to\s*apply|submission|prepare\s*application/.test(hay)) return "How to apply"
+  if (/book|appointment|schedule/.test(hay)) return "Book appointment"
+  if (/document|checklist|requirements|supporting\s*documents/.test(hay)) return "Required documents"
+  if (/fee|pricing|charges|payment/.test(hay)) return "Fees"
+  if (/processing|timeline|turnaround|time/.test(hay)) return "Processing time"
+  if (/track|status/.test(hay)) return "Track application"
+  if (/centre|center|application\s*centre|location|where\s*to\s*apply|office/.test(hay)) return "Application centres"
+  if (/contact|support|helpdesk|call\s*centre|email/.test(hay)) return "Customer support"
+  return "Other business links"
+}
+
+function toAbsoluteUrl(href: string): string | null {
+  try {
+    const abs = href.startsWith("http") ? href : new URL(href, BASE).toString()
+    return abs
+  } catch {
+    return null
   }
-  return result.sort((a, b) => a.title.localeCompare(b.title))
+}
+
+function dedupeAndSortServices(services: VfsService[]): VfsService[] {
+  const byUrl = new Map<string, VfsService>()
+  for (const svc of services) {
+    if (!byUrl.has(svc.url)) byUrl.set(svc.url, svc)
+  }
+  return Array.from(byUrl.values()).sort((a, b) => a.title.localeCompare(b.title))
 }
