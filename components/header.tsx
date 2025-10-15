@@ -48,6 +48,9 @@ export function Header() {
             <a href="#services" className="hover:text-blue-200 transition-colors font-medium">
               Services
             </a>
+            <Link href="/business" className="hover:text-blue-200 transition-colors font-medium">
+              Business
+            </Link>
             <a href="#about" className="hover:text-blue-200 transition-colors font-medium">
               About
             </a>
@@ -74,6 +77,9 @@ export function Header() {
               <a href="#services" className="hover:text-blue-200 transition-colors font-medium">
                 Services
               </a>
+              <Link href="/business" className="hover:text-blue-200 transition-colors font-medium">
+                Business
+              </Link>
               <a href="#about" className="hover:text-blue-200 transition-colors font-medium">
                 About
               </a>
