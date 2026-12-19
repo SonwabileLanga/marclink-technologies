@@ -1,15 +1,12 @@
 # Minimal Netlify Configuration - No plugins, clean build
 [build]
   command = "pnpm install && pnpm run build"
-  publish = ".next"
+  # Next.js static export outputs to the "dist" directory (configured via next.config)
+  publish = "dist"
 
 [build.environment]
-  NODE_VERSION = "18"
-  NPM_VERSION = "9"
-  PNPM_VERSION = "8"
+  # Align with local environment where build succeeds
+  NODE_VERSION = "22"
+  PNPM_VERSION = "10.15.0"
 
-# Redirects for Next.js SPA routing
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+# No SPA redirects needed for static export; Next outputs concrete HTML files
